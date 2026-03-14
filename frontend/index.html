@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PARKR — Smart Parking Navigation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #0a0a0f;
+    --paper: #f0ede6;
+    --neon: #c8ff00;
+    --neon-dim: #8fb300;
+    --glass: rgba(255,255,255,0.04);
+    --glass-border: rgba(255,255,255,0.10);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--ink);
+    color: var(--paper);
+    font-family: 'DM Sans', sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* ── NOISE TEXTURE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 100;
+    opacity: 0.6;
+  }
+
+  /* ── GRID LINES ── */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(200,255,0,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(200,255,0,0.03) 1px, transparent 1px);
+    background-size: 60px 60px;
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── LAYOUT ── */
+  .shell {
+    position: relative; z-index: 1;
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 28px 48px;
+    border-bottom: 1px solid var(--glass-border);
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2.2rem;
+    letter-spacing: 0.08em;
+    color: var(--neon);
+    text-shadow: 0 0 30px rgba(200,255,0,0.4);
+  }
+
+  .logo span { color: var(--paper); }
+
+  .status-pill {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 18px;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(240,237,230,0.5);
+  }
+
+  .status-pill .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--neon);
+    box-shadow: 0 0 8px var(--neon);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  /* ── HERO ── */
+  .hero {
+    flex: 1;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 60px 48px 40px;
+    text-align: center;
+    gap: 0;
+  }
+
+  .eyebrow {
+    font-size: 0.72rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--neon);
+    margin-bottom: 20px;
+    opacity: 0;
+    animation: fadeUp 0.6s 0.2s forwards;
+  }
+
+  .hero-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(4rem, 12vw, 10rem);
+    line-height: 0.92;
+    letter-spacing: 0.02em;
+    color: var(--paper);
+    margin-bottom: 28px;
+    opacity: 0;
+    animation: fadeUp 0.7s 0.35s forwards;
+  }
+
+  .hero-title em {
+    font-style: normal;
+    color: var(--neon);
+    text-shadow: 0 0 60px rgba(200,255,0,0.25);
+  }
+
+  .hero-sub {
+    max-width: 420px;
+    font-size: 1rem;
+    line-height: 1.65;
+    font-weight: 300;
+    color: rgba(240,237,230,0.55);
+    margin-bottom: 64px;
+    opacity: 0;
+    animation: fadeUp 0.7s 0.5s forwards;
+  }
+
+  /* ── MODE CARDS ── */
+  .mode-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    width: 100%;
+    max-width: 820px;
+    opacity: 0;
+    animation: fadeUp 0.8s 0.65s forwards;
+  }
+
+  .mode-card {
+    position: relative;
+    padding: 36px 36px 32px;
+    border: 1px solid var(--glass-border);
+    border-radius: 20px;
+    background: var(--glass);
+    cursor: pointer;
+    text-align: left;
+    text-decoration: none;
+    color: inherit;
+    overflow: hidden;
+    transition: border-color 0.3s, transform 0.3s;
+    backdrop-filter: blur(12px);
+  }
+
+  .mode-card::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, rgba(200,255,0,0.06) 0%, transparent 60%);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .mode-card:hover {
+    border-color: var(--neon);
+    transform: translateY(-4px);
+  }
+
+  .mode-card:hover::before { opacity: 1; }
+
+  .card-number {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 0.9rem;
+    letter-spacing: 0.15em;
+    color: var(--neon-dim);
+    margin-bottom: 24px;
+  }
+
+  .card-icon {
+    font-size: 2.6rem;
+    margin-bottom: 18px;
+    display: block;
+    filter: drop-shadow(0 0 12px rgba(200,255,0,0.3));
+  }
+
+  .card-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 2rem;
+    letter-spacing: 0.04em;
+    color: var(--paper);
+    margin-bottom: 10px;
+    line-height: 1;
+  }
+
+  .card-desc {
+    font-size: 0.85rem;
+    line-height: 1.6;
+    color: rgba(240,237,230,0.45);
+    font-weight: 300;
+    margin-bottom: 28px;
+  }
+
+  .card-cta {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.78rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    font-weight: 500;
+    color: var(--neon);
+    transition: gap 0.2s;
+  }
+
+  .mode-card:hover .card-cta { gap: 14px; }
+
+  .card-cta svg { transition: transform 0.2s; }
+
+  .mode-card:hover .card-cta svg { transform: translateX(4px); }
+
+  /* Accent corner */
+  .corner-accent {
+    position: absolute; top: 0; right: 0;
+    width: 80px; height: 80px;
+    border-left: 1px solid rgba(200,255,0,0.15);
+    border-bottom: 1px solid rgba(200,255,0,0.15);
+    border-bottom-left-radius: 20px;
+    pointer-events: none;
+  }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 24px 48px;
+    border-top: 1px solid var(--glass-border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  .footer-note {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(240,237,230,0.2);
+  }
+
+  .footer-badge {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(240,237,230,0.2);
+  }
+
+  /* ── ANIMATIONS ── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 600px) {
+    header { padding: 20px 24px; }
+    .hero  { padding: 40px 24px 32px; }
+    footer { padding: 20px 24px; }
+    .mode-grid { grid-template-columns: 1fr; }
+    .hero-title { font-size: clamp(3.5rem, 18vw, 5rem); }
+    .hero-sub { margin-bottom: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <header>
+    <div class="logo">PARK<span>R</span></div>
+    <div class="status-pill"><span class="dot"></span> System Online</div>
+  </header>
+
+  <main class="hero">
+    <p class="eyebrow">Smart Parking Navigation System</p>
+
+    <h1 class="hero-title">
+      FIND.<br><em>PARK.</em><br>GO.
+    </h1>
+
+    <p class="hero-sub">
+      AI-powered parking detection meets real-time navigation.
+      Choose your mode to get started.
+    </p>
+
+    <div class="mode-grid">
+
+      <!-- MODE 1: AI Detection -->
+      <a class="mode-card" href="detect.html">
+        <div class="corner-accent"></div>
+        <div class="card-number">01 / DETECTION MODE</div>
+        <span class="card-icon">🤖</span>
+        <div class="card-title">AI Detect Parking</div>
+        <p class="card-desc">
+          Computer-vision analysis of your parking zone via live camera feed.
+          YOLO-powered slot detection with real-time availability updates.
+        </p>
+        <span class="card-cta">
+          Launch Detection
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </a>
+
+      <!-- MODE 2: Navigate -->
+      <a class="mode-card" href="map.html">
+        <div class="corner-accent"></div>
+        <div class="card-number">02 / NAVIGATION MODE</div>
+        <span class="card-icon">🗺️</span>
+        <div class="card-title">Navigate &amp; Park</div>
+        <p class="card-desc">
+          Click your source and destination on the map. We'll find the
+          nearest available slot, book it, and route you there automatically.
+        </p>
+        <span class="card-cta">
+          Open Map
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+      </a>
+
+    </div>
+  </main>
+
+  <footer>
+    <span class="footer-note">TechTitans · Horizon VCET 2026</span>
+    <span class="footer-badge">Powered by YOLO + Google Maps</span>
+  </footer>
+
+</div>
+</body>
+</html>

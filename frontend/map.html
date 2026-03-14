@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PARKR — Navigate & Park</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+
+<!-- Leaflet CSS + JS — renders the map, no API key needed -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Polyline decoder for Google Routes API encoded geometry -->
+<script src="https://unpkg.com/@mapbox/polyline@1.2.1/src/polyline.js"></script>
+
+<style>
+:root {
+  --ink:    #0a0a0f;
+  --ink2:   #12121a;
+  --paper:  #f0ede6;
+  --neon:   #c8ff00;
+  --ndim:   #8fb300;
+  --red:    #ff4545;
+  --glass:  rgba(8,8,14,0.92);
+  --bdr:    rgba(255,255,255,0.08);
+  --PW:     360px;
+}
+
+*, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+
+html, body {
+  width:100%; height:100%;
+  overflow:hidden;
+  font-family:'DM Sans',sans-serif;
+  background:var(--ink);
+  color:var(--paper);
+}
+
+/* ─── MAP ─── full screen, panel sits on top */
+#map {
+  position:fixed;
+  inset:0;
+  z-index:1;
+  background:#0d0d16;
+}
+
+/* Dark Leaflet tiles override */
+.leaflet-tile { filter: brightness(0.45) saturate(0.6) hue-rotate(200deg); }
+.leaflet-container { background:#0d0d16; }
+
+/* ─── PANEL ─── */
+#panel {
+  position:fixed;
+  top:0; left:0; bottom:0;
+  width:var(--PW);
+  z-index:10;
+  background:var(--glass);
+  border-right:1px solid var(--bdr);
+  backdrop-filter:blur(22px) saturate(1.5);
+  display:flex; flex-direction:column;
+  overflow:hidden;
+}
+
+/* panel header */
+#ph {
+  padding:22px 24px 16px;
+  border-bottom:1px solid var(--bdr);
+  flex-shrink:0;
+}
+.back {
+  display:inline-flex; align-items:center; gap:5px;
+  font-size:0.69rem; letter-spacing:0.12em; text-transform:uppercase;
+  color:rgba(240,237,230,0.28); text-decoration:none; margin-bottom:14px;
+  transition:color .2s;
+}
+.back:hover { color:var(--neon); }
+.logo {
+  font-family:'Bebas Neue',sans-serif; font-size:1.7rem;
+  letter-spacing:0.06em; color:var(--neon);
+  text-shadow:0 0 18px rgba(200,255,0,0.28);
+}
+.logo span { color:var(--paper); }
+.modetag {
+  font-size:0.65rem; letter-spacing:0.14em; text-transform:uppercase;
+  color:rgba(240,237,230,0.22); margin-top:3px;
+}
+
+/* panel body */
+#pb {
+  flex:1; overflow-y:auto; padding:18px 22px;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(200,255,0,0.15) transparent;
+}
+
+/* steps */
+.steps { display:flex; margin-bottom:20px; }
+.step  { flex:1; text-align:center; position:relative; }
+.step::after {
+  content:''; position:absolute; top:13px; left:50%; right:-50%;
+  height:1px; background:var(--bdr); z-index:0;
+}
+.step:last-child::after { display:none; }
+.sdot {
+  width:26px; height:26px; border-radius:50%;
+  border:1px solid var(--bdr); background:var(--ink2);
+  display:flex; align-items:center; justify-content:center;
+  margin:0 auto 5px; font-size:0.61rem; font-weight:500;
+  color:rgba(240,237,230,0.22); position:relative; z-index:1;
+  transition:all .28s;
+}
+.step.on .sdot { border-color:var(--neon); color:var(--neon); box-shadow:0 0 12px rgba(200,255,0,0.22); }
+.step.ok .sdot { background:var(--neon); border-color:var(--neon); color:var(--ink); }
+.slbl { font-size:0.59rem; letter-spacing:0.07em; text-transform:uppercase; color:rgba(240,237,230,0.18); }
+.step.on .slbl { color:rgba(240,237,230,0.48); }
+.step.ok .slbl { color:var(--ndim); }
+
+/* hint */
+.hint {
+  background:rgba(200,255,0,0.05); border:1px solid rgba(200,255,0,0.13);
+  border-radius:10px; padding:13px 15px; margin-bottom:16px;
+  font-size:0.82rem; line-height:1.55; color:rgba(240,237,230,0.62);
+}
+.hint b { color:var(--neon); }
+
+/* loc rows */
+.loc {
+  display:flex; align-items:center; gap:10px;
+  padding:11px 13px; border:1px solid var(--bdr); border-radius:10px;
+  margin-bottom:9px; background:rgba(255,255,255,0.02);
+  transition:border-color .2s;
+}
+.loc.set { border-color:rgba(200,255,0,0.26); }
+.badge {
+  width:29px; height:29px; border-radius:7px; flex-shrink:0;
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Bebas Neue',sans-serif; font-size:0.82rem;
+}
+.badge.S { background:rgba(200,255,0,0.13); color:var(--neon); }
+.badge.D { background:rgba(255,69,69,0.13);  color:var(--red);  }
+.badge.P { background:rgba(255,255,255,0.07); color:var(--paper); }
+.ll  { font-size:0.63rem; letter-spacing:0.1em; text-transform:uppercase; color:rgba(240,237,230,0.26); margin-bottom:1px; }
+.lv  { font-size:0.79rem; font-weight:500; color:var(--paper); font-variant-numeric:tabular-nums; }
+.lv.empty { color:rgba(240,237,230,0.18); font-weight:300; font-style:italic; }
+
+hr { border:none; border-top:1px solid var(--bdr); margin:16px 0; }
+
+/* timer */
+#tw { display:none; margin-bottom:13px; }
+#tw.on { display:block; }
+.thd {
+  display:flex; justify-content:space-between;
+  font-size:0.63rem; letter-spacing:0.1em; text-transform:uppercase;
+  color:rgba(240,237,230,0.26); margin-bottom:5px;
+}
+.thd span { color:var(--neon); }
+.tbg { height:4px; background:rgba(255,255,255,0.05); border-radius:2px; overflow:hidden; }
+.tf  { height:100%; width:100%; background:var(--neon); border-radius:2px; transition:width 1s linear, background .4s; }
+
+/* route area */
+#ra { display:none; }
+#ra.on { display:block; }
+
+.pkcard {
+  background:rgba(200,255,0,0.05); border:1px solid rgba(200,255,0,0.17);
+  border-radius:12px; padding:14px 15px; margin-bottom:11px; display:none;
+}
+.pkcard.on { display:block; }
+.pkn  { font-family:'Bebas Neue',sans-serif; font-size:1.25rem; letter-spacing:0.04em; color:var(--neon); }
+.pkm  { font-size:0.74rem; color:rgba(240,237,230,0.36); margin-top:2px; }
+.pkl  {
+  display:inline-block; margin-top:7px; padding:3px 10px;
+  background:rgba(200,255,0,0.1); border-radius:999px;
+  font-size:0.67rem; letter-spacing:0.07em; text-transform:uppercase; color:var(--neon);
+}
+
+.bkp {
+  display:none; padding:4px 11px;
+  background:rgba(255,255,255,0.04); border:1px solid var(--bdr);
+  border-radius:999px; font-size:0.67rem; font-family:monospace;
+  color:rgba(240,237,230,0.38); margin-bottom:11px; word-break:break-all;
+}
+.bkp.on { display:inline-block; }
+
+.rc { border:1px solid var(--bdr); border-radius:11px; padding:15px; margin-bottom:9px; background:rgba(255,255,255,0.02); display:none; }
+.rc.on { display:block; }
+.rct { font-size:0.63rem; letter-spacing:0.11em; text-transform:uppercase; color:rgba(240,237,230,0.26); margin-bottom:11px; }
+.sts { display:flex; gap:9px; }
+.st  { flex:1; background:rgba(255,255,255,0.03); border-radius:7px; padding:10px; text-align:center; }
+.sv  { font-family:'Bebas Neue',sans-serif; font-size:1.35rem; letter-spacing:0.03em; color:var(--paper); line-height:1; margin-bottom:3px; }
+.sk  { font-size:0.6rem; letter-spacing:0.07em; text-transform:uppercase; color:rgba(240,237,230,0.26); }
+
+/* buttons */
+.btn {
+  display:block; width:100%; padding:12px 16px; border-radius:10px;
+  font-family:'DM Sans',sans-serif; font-size:0.77rem; font-weight:500;
+  letter-spacing:0.08em; text-transform:uppercase; text-align:center;
+  border:none; cursor:pointer; transition:all .2s; margin-bottom:8px;
+}
+.btn-p { background:var(--neon); color:var(--ink); }
+.btn-p:hover { background:#d5ff00; transform:translateY(-1px); box-shadow:0 6px 18px rgba(200,255,0,0.18); }
+.btn-s { background:rgba(255,255,255,0.05); border:1px solid var(--bdr); color:var(--paper); }
+.btn-s:hover { background:rgba(255,255,255,0.09); border-color:rgba(255,255,255,0.16); }
+.btn-d { background:rgba(255,69,69,0.07); border:1px solid rgba(255,69,69,0.2); color:var(--red); display:none; }
+.btn-d:hover { background:rgba(255,69,69,0.13); }
+.btn-d.on { display:block; }
+
+/* modal */
+.mbg {
+  display:none; position:fixed; inset:0; z-index:50;
+  background:rgba(0,0,0,0.72); backdrop-filter:blur(5px);
+  align-items:center; justify-content:center;
+}
+.mbg.open { display:flex; }
+.modal {
+  background:#13131c; border:1px solid var(--bdr);
+  border-radius:18px; padding:30px 26px;
+  max-width:370px; width:calc(100% - 32px);
+  animation:pop .17s ease;
+}
+@keyframes pop { from{opacity:0;transform:scale(.95)} to{opacity:1;transform:scale(1)} }
+.modal h2 { font-family:'Bebas Neue',sans-serif; font-size:1.65rem; letter-spacing:0.04em; margin-bottom:5px; }
+.modal p  { font-size:0.8rem; color:rgba(240,237,230,0.36); margin-bottom:22px; line-height:1.55; }
+.field { margin-bottom:13px; }
+.field label { display:block; font-size:0.63rem; letter-spacing:0.1em; text-transform:uppercase; color:rgba(240,237,230,0.33); margin-bottom:6px; }
+.field input {
+  width:100%; padding:11px 13px;
+  background:rgba(255,255,255,0.04); border:1px solid var(--bdr);
+  border-radius:9px; color:var(--paper); font-family:'DM Sans',sans-serif;
+  font-size:0.87rem; outline:none; transition:border-color .2s;
+}
+.field input:focus { border-color:var(--neon); }
+.field input::placeholder { color:rgba(240,237,230,0.17); }
+.mbtns { display:flex; gap:8px; margin-top:18px; }
+.mbtns .btn { margin-bottom:0; flex:1; }
+
+/* toast */
+#toast {
+  position:fixed; bottom:22px; right:22px; z-index:200;
+  background:#13131c; border:1px solid var(--bdr);
+  border-radius:11px; padding:12px 15px; font-size:0.81rem;
+  display:flex; align-items:center; gap:8px; max-width:290px;
+  transform:translateY(14px); opacity:0;
+  transition:all .26s; pointer-events:none;
+}
+#toast.show      { transform:translateY(0); opacity:1; }
+#toast.show.ok   { border-color:rgba(200,255,0,0.26); }
+#toast.show.err  { border-color:rgba(255,69,69,0.26); }
+
+/* mobile */
+@media(max-width:580px){
+  #map   { bottom:52vh; }
+  #panel { width:100%; top:auto; height:52vh; border-right:none; border-top:1px solid var(--bdr); }
+}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <div id="ph">
+    <a class="back" href="index.html">
+      <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+        <path d="M8 2L3 6.5 8 11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      Back
+    </a>
+    <div class="logo">PARK<span>R</span></div>
+    <div class="modetag">Navigation Mode</div>
+  </div>
+
+  <div id="pb">
+    <div class="steps">
+      <div class="step on" id="s1"><div class="sdot">01</div><div class="slbl">Source</div></div>
+      <div class="step"    id="s2"><div class="sdot">02</div><div class="slbl">Dest</div></div>
+      <div class="step"    id="s3"><div class="sdot">03</div><div class="slbl">Park</div></div>
+      <div class="step"    id="s4"><div class="sdot">04</div><div class="slbl">Go</div></div>
+    </div>
+
+    <div class="hint" id="hint">
+      Click the map to drop your <b>Source (S)</b> pin, then click again for <b>Destination (D)</b>.
+    </div>
+
+    <div class="loc" id="rs"><div class="badge S">S</div><div><div class="ll">Source</div><div class="lv empty" id="vs">Not set — click map</div></div></div>
+    <div class="loc" id="rd"><div class="badge D">D</div><div><div class="ll">Destination</div><div class="lv empty" id="vd">Not set — click map</div></div></div>
+
+    <hr>
+
+    <div id="tw">
+      <div class="thd">Arrival window <span id="tlbl">10:00</span></div>
+      <div class="tbg"><div class="tf" id="tf"></div></div>
+    </div>
+
+    <div id="ra">
+      <div class="pkcard" id="pkcard">
+        <div class="pkn" id="pkn"></div>
+        <div class="pkm" id="pkm"></div>
+        <span class="pkl" id="pkl"></span>
+      </div>
+
+      <div class="bkp" id="bkp"></div>
+
+      <div class="rc" id="cdrive">
+        <div class="rct">🚗 Drive to Parking</div>
+        <div class="sts">
+          <div class="st"><div class="sv" id="dd">—</div><div class="sk">Distance</div></div>
+          <div class="st"><div class="sv" id="dt">—</div><div class="sk">Est. Time</div></div>
+        </div>
+      </div>
+
+      <div class="rc" id="cwalk">
+        <div class="rct">🚶 Walk to Destination</div>
+        <div class="sts">
+          <div class="st"><div class="sv" id="wd">—</div><div class="sk">Distance</div></div>
+          <div class="st"><div class="sv" id="wt">—</div><div class="sk">Est. Time</div></div>
+        </div>
+      </div>
+
+      <div class="rc" id="cdirect">
+        <div class="rct">🚗 Direct Route</div>
+        <div class="sts">
+          <div class="st"><div class="sv" id="xd">—</div><div class="sk">Distance</div></div>
+          <div class="st"><div class="sv" id="xt">—</div><div class="sk">Est. Time</div></div>
+        </div>
+      </div>
+
+      <button class="btn btn-d" id="bcx" onclick="cancelBooking()">Cancel Booking</button>
+      <button class="btn btn-s" onclick="resetAll()">New Route</button>
+    </div>
+  </div>
+</div>
+
+<!-- booking modal -->
+<div class="mbg" id="modal">
+  <div class="modal">
+    <h2>Reserve Parking</h2>
+    <p id="msub">Fill in your details to confirm.</p>
+    <div class="field"><label>Vehicle Number</label><input id="iv" type="text" placeholder="e.g. MH04 AB 1234"></div>
+    <div class="field"><label>Duration (hours)</label><input id="ih" type="number" min="1" max="24" placeholder="e.g. 2"></div>
+    <div class="mbtns">
+      <button class="btn btn-s" onclick="skipParking()">Skip Parking</button>
+      <button class="btn btn-p" onclick="confirmBooking()">Book Now</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"><span id="ti"></span><span id="tm"></span></div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────
+var GKEY    = "AIzaSyB27Jqik2ghZ96mTYMdQKMndJ7dMKYmo84";
+var BACKEND = "http://127.0.0.1:5000";
+var TMAX    = 600000; // 10 min
+
+// ─── STATE ────────────────────────────────────────────
+var map, driveLayer, walkLayer;
+var srcLL=null, dstLL=null, parkLL=null;
+var mSrc=null,  mDst=null,  mPark=null;
+var bookingId=null, reached=false, pending=null;
+var tInterval=null, watchId=null;
+
+// ─── MAP INIT ─────────────────────────────────────────
+map = L.map("map", {
+  center: [19.3919, 72.8397],
+  zoom: 13,
+  zoomControl: false          // we'll add it on the right
+});
+
+L.control.zoom({ position:"bottomright" }).addTo(map);
+
+// OpenStreetMap tiles — always work, no key needed
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  maxZoom: 19
+}).addTo(map);
+
+// Layer groups for routes
+driveLayer = L.layerGroup().addTo(map);
+walkLayer  = L.layerGroup().addTo(map);
+
+// Click handler
+map.on("click", function(e){
+  if(!srcLL){
+    srcLL = e.latlng;
+    mSrc  = addMarker(srcLL, "S", "#c8ff00");
+    showCoord("vs", srcLL); g("rs").classList.add("set");
+    setstep(2); sethint("Now click the map to set your <b>Destination (D)</b>.");
+
+  } else if(!dstLL){
+    dstLL = e.latlng;
+    mDst  = addMarker(dstLL, "D", "#ff4545");
+    showCoord("vd", dstLL); g("rd").classList.add("set");
+    setstep(3); sethint("Searching for nearest parking…");
+    findParking();
+
+  } else {
+    resetAll(e.latlng);
+  }
+});
+
+// ─── MARKERS ──────────────────────────────────────────
+function addMarker(latlng, label, color){
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="34" viewBox="0 0 34 34">'
+    + '<circle cx="17" cy="17" r="14" fill="' + color + '" stroke="rgba(0,0,0,0.3)" stroke-width="2"/>'
+    + '<text x="17" y="22" text-anchor="middle" font-family="\'Bebas Neue\',sans-serif" font-size="13" font-weight="bold" fill="#0a0a0f">' + label + '</text>'
+    + '</svg>';
+  var icon = L.divIcon({
+    html: svg, className:"", iconSize:[34,34], iconAnchor:[17,17]
+  });
+  return L.marker(latlng, {icon:icon}).addTo(map);
+}
+
+// ─── RESET ────────────────────────────────────────────
+function resetAll(newSrc){
+  srcLL=newSrc||null; dstLL=null; parkLL=null;
+  bookingId=null; reached=false; pending=null;
+
+  [mSrc,mDst,mPark].forEach(function(m){ if(m) map.removeLayer(m); });
+  mSrc=mDst=mPark=null;
+  driveLayer.clearLayers();
+  walkLayer.clearLayers();
+
+  if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; }
+  if(tInterval){ clearInterval(tInterval); tInterval=null; }
+
+  g("rs").classList.remove("set"); g("rd").classList.remove("set");
+  emptyCoord("vs"); emptyCoord("vd");
+  g("ra").classList.remove("on");
+  g("tw").classList.remove("on");
+  off("pkcard"); off("bkp"); off("cdrive"); off("cwalk"); off("cdirect");
+  g("bcx").classList.remove("on");
+
+  if(newSrc){
+    mSrc = addMarker(newSrc, "S", "#c8ff00");
+    showCoord("vs", newSrc); g("rs").classList.add("set");
+    setstep(2); sethint("Now click the map to set your <b>Destination (D)</b>.");
+  } else {
+    setstep(1); sethint("Click the map to drop your <b>Source (S)</b> pin, then click again for <b>Destination (D)</b>.");
+  }
+}
+
+// ─── FIND PARKING ─────────────────────────────────────
+async function findParking(){
+  try {
+    var res = await fetch(BACKEND+"/api/route", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        source:      {lat:srcLL.lat, lng:srcLL.lng},
+        destination: {lat:dstLL.lat, lng:dstLL.lng}
+      })
+    });
+    var data = await res.json();
+
+    if(!data.parkingAvailable){
+      toast("No parking nearby — direct route.", "⚠️", "");
+      sethint("No parking found. Here's your direct route.");
+      drawDirect(); return;
+    }
+
+    pending = data.parking;
+    g("pkn").textContent = data.parking.name;
+    g("pkm").textContent = Math.round(data.parking.distance*1000)+" m from destination";
+    g("pkl").textContent = data.parking.freeSlots+" slot"+(data.parking.freeSlots!==1?"s":"")+" free";
+    on("pkcard");
+    g("ra").classList.add("on");
+    g("msub").textContent = "Reserve at "+data.parking.name+" ("+data.parking.freeSlots+" free).";
+    sethint("Parking found at <b>"+data.parking.name+"</b>. Confirm your booking.");
+    g("modal").classList.add("open");
+
+  } catch(e){
+    toast("Cannot reach backend.", "❌", "err");
+    sethint("Server error. Is the backend running?");
+  }
+}
+
+function skipParking(){
+  g("modal").classList.remove("open");
+  drawDirect();
+}
+
+// ─── BOOKING ──────────────────────────────────────────
+async function confirmBooking(){
+  var v = g("iv").value.trim();
+  var h = g("ih").value.trim();
+  if(!v){ toast("Enter vehicle number.","⚠️","err"); return; }
+  if(!h){ toast("Enter parking duration.","⚠️","err"); return; }
+  g("modal").classList.remove("open");
+
+  try {
+    var res = await fetch(BACKEND+"/api/bookParking", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({parkingId:pending.id, vehicleNumber:v, arrivalTime:new Date().toISOString(), duration:h})
+    });
+    var data = await res.json();
+
+    if(!data.success){
+      toast("Booking failed: "+(data.message||"no slots"),"❌","err");
+      drawDirect(); return;
+    }
+
+    bookingId = data.booking.bookingId;
+    g("bkp").textContent = "Booking: "+bookingId;
+    on("bkp"); g("bkp").classList.add("on");
+    g("bcx").classList.add("on");
+    toast("Parking reserved! "+bookingId,"✓","ok");
+    drawParking(pending);
+
+  } catch(e){
+    toast("Booking request failed.","❌","err");
+    drawDirect();
+  }
+}
+
+async function cancelBooking(){
+  if(!bookingId){ drawDirect(); return; }
+  try {
+    var res = await fetch(BACKEND+"/api/cancelBooking", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({bookingId:bookingId})
+    });
+    var d = await res.json();
+    toast(d.success?"Cancelled — slot released.":"Cancel failed: "+(d.message||"?"),
+          d.success?"✓":"❌", d.success?"ok":"err");
+  } catch(e){ toast("Cannot reach server.","❌","err"); }
+  bookingId=null;
+  g("bcx").classList.remove("on");
+  g("bkp").classList.remove("on");
+  drawDirect();
+}
+
+// ─── ROUTES VIA GOOGLE ROUTES REST API ────────────────
+// Docs: https://developers.google.com/maps/documentation/routes
+async function getRoute(originLat, originLng, destLat, destLng, mode){
+  // mode: "DRIVE" | "WALK"
+  // Build body without undefined keys — Routes API rejects unknown/null fields
+  var body = {
+    origin:      { location:{ latLng:{ latitude:originLat, longitude:originLng } } },
+    destination: { location:{ latLng:{ latitude:destLat,   longitude:destLng   } } },
+    travelMode:  mode,
+    computeAlternativeRoutes: false,
+    languageCode: "en-US",
+    units: "METRIC"
+  };
+  // routingPreference is only valid for DRIVE — including it for WALK causes a 400
+  if(mode === "DRIVE") body.routingPreference = "TRAFFIC_AWARE";
+
+  var res = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
+    method: "POST",
+    headers: {
+      "Content-Type":     "application/json",
+      "X-Goog-Api-Key":   GKEY,
+      "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
+    },
+    body: JSON.stringify(body)
+  });
+
+  var data = await res.json();
+  if(!res.ok || !data.routes || data.routes.length === 0){
+    var msg = (data.error && data.error.message) || "Routes API error "+res.status;
+    throw new Error(msg);
+  }
+  return data;
+}
+
+function decodePolyline(encoded){
+  // Use @mapbox/polyline — it returns [[lat,lng],...], Leaflet wants [lat,lng]
+  return polyline.decode(encoded); // returns [[lat,lng],...]
+}
+
+function fmtDist(meters){
+  if(meters >= 1000) return (meters/1000).toFixed(1)+" km";
+  return meters+" m";
+}
+
+function fmtTime(seconds){
+  // duration comes as e.g. "432s"
+  var s = parseInt(String(seconds).replace("s",""));
+  if(s >= 3600){ return Math.floor(s/3600)+"h "+(Math.floor((s%3600)/60))+"m"; }
+  return Math.ceil(s/60)+" min";
+}
+
+async function drawParking(pk){
+  parkLL = {lat:pk.lat, lng:pk.lng};
+  mPark  = addMarker(L.latLng(pk.lat,pk.lng), "P", "#ffffff");
+
+  var dPoly = null;
+  var wPoly = null;
+
+  // ── Drive: source → parking ──────────────────────
+  try {
+    var dr     = await getRoute(srcLL.lat,srcLL.lng, pk.lat,pk.lng, "DRIVE");
+    var dRoute = dr.routes[0];
+    dPoly      = decodePolyline(dRoute.polyline.encodedPolyline);
+    driveLayer.clearLayers();
+    L.polyline(dPoly, {color:"#c8ff00", weight:5, opacity:0.9}).addTo(driveLayer);
+    g("dd").textContent = fmtDist(dRoute.distanceMeters);
+    g("dt").textContent = fmtTime(dRoute.duration);
+    on("cdrive");
+  } catch(e){
+    toast("Drive route error: "+e.message,"❌","err");
+    // Fallback straight line source → parking
+    dPoly = [[srcLL.lat,srcLL.lng],[pk.lat,pk.lng]];
+    driveLayer.clearLayers();
+    L.polyline(dPoly, {color:"#c8ff00",weight:4,dashArray:"8 6"}).addTo(driveLayer);
+    g("dd").textContent = "—"; g("dt").textContent = "—";
+    on("cdrive");
+  }
+
+  // ── Walk: parking → destination ──────────────────
+  try {
+    var wr     = await getRoute(pk.lat,pk.lng, dstLL.lat,dstLL.lng, "WALK");
+    var wRoute = wr.routes[0];
+    wPoly      = decodePolyline(wRoute.polyline.encodedPolyline);
+    walkLayer.clearLayers();
+    L.polyline(wPoly, {color:"#ffffff", weight:3, opacity:0.5, dashArray:"6 8"}).addTo(walkLayer);
+    g("wd").textContent = fmtDist(wRoute.distanceMeters);
+    g("wt").textContent = fmtTime(wRoute.duration);
+    on("cwalk");
+  } catch(e){
+    toast("Walk route error: "+e.message,"⚠️","wrn");
+    // Fallback straight line parking → destination
+    wPoly = [[pk.lat,pk.lng],[dstLL.lat,dstLL.lng]];
+    walkLayer.clearLayers();
+    L.polyline(wPoly, {color:"#ffffff",weight:3,dashArray:"4 6"}).addTo(walkLayer);
+    g("wd").textContent = "—"; g("wt").textContent = "—";
+    on("cwalk");
+  }
+
+  setstep(4);
+  sethint("Drive to <b>"+pk.name+"</b>, then walk to destination.");
+  g("ra").classList.add("on");
+
+  // Safe fitBounds — only call when we have actual points
+  var allPoints = (dPoly||[]).concat(wPoly||[]);
+  if(allPoints.length >= 2){
+    try {
+      map.fitBounds(L.latLngBounds(allPoints), {paddingTopLeft:[0,20], paddingBottomRight:[20,20]});
+    } catch(e){ /* ignore fitBounds errors */ }
+  }
+
+  startTracking();
+}
+
+async function drawDirect(){
+  walkLayer.clearLayers();
+  off("pkcard"); off("cdrive"); off("cwalk");
+  g("bcx").classList.remove("on");
+  g("tw").classList.remove("on");
+
+  try {
+    var dr = await getRoute(srcLL.lat,srcLL.lng, dstLL.lat,dstLL.lng, "DRIVE");
+    var route = dr.routes[0];
+    var poly  = decodePolyline(route.polyline.encodedPolyline);
+    driveLayer.clearLayers();
+    L.polyline(poly, {color:"#c8ff00", weight:5, opacity:0.9}).addTo(driveLayer);
+    g("xd").textContent = fmtDist(route.distanceMeters);
+    g("xt").textContent = fmtTime(route.duration);
+    on("cdirect");
+    setstep(4); sethint("Direct route ready. Safe travels!");
+    g("ra").classList.add("on");
+    map.fitBounds(L.latLngBounds(poly), {paddingTopLeft:[0,20], paddingBottomRight:[20,20]});
+
+  } catch(e){
+    // Fallback straight line
+    driveLayer.clearLayers();
+    L.polyline([[srcLL.lat,srcLL.lng],[dstLL.lat,dstLL.lng]], {color:"#c8ff00",weight:4,dashArray:"8 6"}).addTo(driveLayer);
+    toast("Routes API error — straight line shown.","⚠️","");
+    setstep(4); sethint("Direct route (fallback). Check API key billing.");
+    g("ra").classList.add("on");
+  }
+}
+
+// ─── TRACKING ─────────────────────────────────────────
+function startTracking(){
+  var end = Date.now()+TMAX;
+  g("tw").classList.add("on");
+
+  tInterval = setInterval(function(){
+    var rem = Math.max(0, end-Date.now());
+    var mm  = Math.floor(rem/60000);
+    var ss  = Math.floor((rem%60000)/1000);
+    g("tlbl").textContent = pad(mm)+":"+pad(ss);
+    g("tf").style.width   = (rem/TMAX*100)+"%";
+    if(rem < 120000) g("tf").style.background="#ff4545";
+    if(rem === 0) clearInterval(tInterval);
+  }, 1000);
+
+  watchId = navigator.geolocation.watchPosition(function(pos){
+    var userLL = L.latLng(pos.coords.latitude, pos.coords.longitude);
+    var pkLatLng = L.latLng(parkLL.lat, parkLL.lng);
+    var dist = userLL.distanceTo(pkLatLng);
+    if(dist < 60){
+      reached = true;
+      navigator.geolocation.clearWatch(watchId); watchId=null;
+      clearInterval(tInterval); tInterval=null;
+      g("tw").classList.remove("on");
+      g("bcx").classList.remove("on");
+      toast("You've arrived at the parking zone!","🅿️","ok");
+    }
+  });
+
+  setTimeout(async function(){
+    if(watchId!=null){ navigator.geolocation.clearWatch(watchId); watchId=null; }
+    if(tInterval){ clearInterval(tInterval); tInterval=null; }
+    g("tw").classList.remove("on");
+    if(!reached && bookingId){
+      if(confirm("You didn't reach parking in time.\nCancel booking and switch to direct route?"))
+        await cancelBooking();
+    }
+  }, TMAX);
+}
+
+// ─── HELPERS ──────────────────────────────────────────
+function g(id){ return document.getElementById(id); }
+function on(id){ g(id).classList.add("on"); }
+function off(id){ g(id).classList.remove("on"); }
+function sethint(h){ g("hint").innerHTML = h; }
+function pad(n){ return String(n).padStart(2,"0"); }
+
+function setstep(n){
+  for(var i=1;i<=4;i++){
+    var el=g("s"+i);
+    el.classList.remove("on","ok");
+    if(i<n)  el.classList.add("ok");
+    if(i===n) el.classList.add("on");
+  }
+}
+
+function showCoord(eid, latlng){
+  var el=g(eid);
+  el.textContent = latlng.lat.toFixed(5)+", "+latlng.lng.toFixed(5);
+  el.classList.remove("empty");
+}
+function emptyCoord(eid){
+  var el=g(eid);
+  el.textContent="Not set — click map";
+  el.classList.add("empty");
+}
+
+var _tt;
+function toast(msg, icon, type){
+  var t=g("toast");
+  g("tm").textContent=msg; g("ti").textContent=icon;
+  t.className="show"+(type?" "+type:"");
+  clearTimeout(_tt);
+  _tt=setTimeout(function(){ t.className=""; }, 3800);
+}
+</script>
+</body>
+</html>

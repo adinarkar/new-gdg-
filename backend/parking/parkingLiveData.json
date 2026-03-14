@@ -1,0 +1,14 @@
+[
+  {
+    "id": "P2",
+    "totalSlots": 1,
+    "freeSlots": 0,
+    "nextFreeTime": null
+  },
+  {
+    "id": "P1",
+    "totalSlots": 5,
+    "freeSlots": 3,
+    "nextFreeTime": null
+  }
+]

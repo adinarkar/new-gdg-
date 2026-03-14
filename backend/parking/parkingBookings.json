@@ -1,0 +1,18 @@
+[
+  {
+    "bookingId": "B1773460524708",
+    "parkingId": "P1",
+    "vehicleNumber": "MH 04 ABC",
+    "arrivalTime": "2026-03-14T03:55:24.679Z",
+    "duration": "3",
+    "status": "reserved"
+  },
+  {
+    "bookingId": "B1773461457928",
+    "parkingId": "P1",
+    "vehicleNumber": "mh04qhiu",
+    "arrivalTime": "2026-03-14T04:10:57.917Z",
+    "duration": "2",
+    "status": "reserved"
+  }
+]

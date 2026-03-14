@@ -1,0 +1,14 @@
+[
+  {
+    "id": "P1",
+    "name": "Mall Parking",
+    "lat": 19.39258,
+    "lng": 72.83982
+  },
+   {
+    "id": "P2",
+    "name": "station Parking",
+    "lat": 19.40822,
+    "lng": 72.84538
+  }
+]
